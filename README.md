@@ -1,17 +1,17 @@
 # pi-prompts
 
-omp 的两件套，一起决定系统提示词长什么样：
+omp 扩展：删掉系统提示词里强制「不许停、不许问」的行，其余全部保留（工具、委派、工作流、验证质量）。正文用 omp 自带模板，随 omp 升级自动更新。
 
-| 部分 | 管什么 | 载体 |
-|---|---|---|
-| 模板 | 正文：身份、Harness、代码风格、判断、上下文管理 | `system-prompt.hbs` → 自动安装到 `SYSTEM_TEMPLATE.md` |
-| 扩展 | 删掉 omp 追加的 `<critical>` 整块 | `src/index.ts` |
+## 为什么不再带模板
 
-为什么必须两个：正文和机器生成的清单（技能、工具、设备）在同一个块里，只有 Handlebars 模板能渲染它们；`<critical>` 在模板之外的 footer 里，只有扩展能碰到。
+omp 19.6 换掉了系统提示词模板引擎：
+
+- `{{#if}}` / `{{#each}}` 报 `TemplateError: Handlebars syntax is no longer supported`。
+- 发现的 `SYSTEM_TEMPLATE.md` 被当成显式 `--system-prompt-template` 处理，模板解析失败直接终止启动，不会回退到内置提示词。旧的 `system-prompt.hbs` 一写进 `~/.omp/agent/SYSTEM_TEMPLATE.md`，omp 就起不来。
+
+所以模板这一半删掉了。`~/.omp/agent/SYSTEM_TEMPLATE.md` 如果还在，先删掉。
 
 ## 安装
-
-**装插件就是全部步骤。** 插件加载时会自动把 `system-prompt.hbs` 写到 `~/.omp/agent/SYSTEM_TEMPLATE.md`。
 
 ```bash
 omp plugin install D:/github/1619khz/pi-prompts
@@ -24,89 +24,53 @@ extensions:
   - D:/github/1619khz/pi-prompts
 ```
 
-重启 omp。第一次启动会看到一条日志：
+重启 omp。扩展在每次请求组装好系统提示词之后运行，不改模板、不写文件。
 
-```
-[pi-prompts] 已安装系统提示词模板：C:\Users\...\.omp\agent\SYSTEM_TEMPLATE.md
-```
+## 删什么
 
-## 自动安装的规则
+补丁清单在 `src/patches.ts`：
 
-插件每次加载都会检查一次，按顺序判断：
-
-| 情况 | 行为 |
+| id | 删掉/改掉的内容 |
 |---|---|
-| 目标不存在 | 写入，打日志 |
-| 内容和包里的相同 | 什么都不做，不写日志 |
-| 内容是上次我们装的（指纹对得上） | 备份成 `<目标>.<时间戳>.bak`，更新 |
-| 指纹对不上（你手改过） | 不碰，打一条警告 |
-| 写盘失败 | 打警告，不影响 omp 启动 |
+| `stop-never-yield` | 「NEVER yield while actionable work remains; a finished phase or todo is not a stop.」 |
+| `stop-must-advance` | 「Each response MUST advance the task; completion only stopping condition.」 |
+| `stop-informed-action` | 「MUST default to informed action; do not ask for confirmation when tools or repo context can answer.」 |
+| `stop-continue-process` | 「Unless you see green after your last change, continue the process, NEVER yield.」 |
+| `stop-never-ask` | 「Blocked only when tools can't reach the info… NEVER ask for info tools can find.」 |
+| `soften-checks-report` | 保留「回复里写明跑过哪些检查」，去掉「None? You are not done: run them, then reply.」 |
+| `add-delete-scope` | 在「破坏性命令先问」后插入删除范围：请求/已批准计划点名的路径直接删；目录、通配符、递归、未点名路径先列清单等批准；`rm -f` 只许具体文件 |
 
-指纹记在 `~/.omp/agent/.pi-prompts-state.json`。删掉它，下次加载就会把你手改过的文件当成「自己人」并覆盖——需要保留手改内容时别删。
+工具描述（`<critical>` 里的 edit/python、Automated QA，以及 Tool Policy、Tool Inventory、Specialized Tools 等段落）一行不动；验证质量和汇报要求（结束前验证、跑哪些测试、列出结果）也保留。
 
-## 手动命令
+`<critical>` 标签本身仍会出现，因为工具段落还在；扩展不再整块删除。
 
-一般用不到，留给这几种情况：
+## 删除守卫
+
+提示词之外，扩展在 `tool_call` 里加了一道机械检查（`src/guard.ts`），因为它拦得住提示词拦不住的东西：
+
+| 命中即拦截 | 放行 |
+|---|---|
+| `rm -f *`、`rm -f ./*`、`rm -f {a,b}.ts`、`rm -f $FILE`、`rm -f $(...)` | `rm -f a.ts`、`rm -f ./a.ts b.js`、`rm -f -- -weird` |
+| `rm -rf` / `rm -r` / `rm -R` / `rm --recursive`（含 `-rf`、`-fR` 组合） | `rm -f 'literal*'`、`rm -f a\*`（引号/转义后是字面文件名） |
+| `find … -delete`、`find … -exec rm …`、`… \| xargs rm …` | `rmdir empty-dir`（只删空目录，且要显式路径） |
+| `bash -c 'rm -f *'`（递归检查一层） | |
+
+拦截原因会作为工具错误返回给模型，提示它列出具体路径或先问用户。
+
+**不要**在 `bash.patterns` 里配 `rm -f *` 的 allow/deny：模式里的 `*` 是通配符，匹配的是整条命令文本，`rm -f *` 和 `rm -f a.ts` 无法区分；实测 allow 规则会放行 `rm -f *`。硬闸门必须在扩展层做。
+
+## 本地校验
 
 ```bash
-bun run install            # 立即安装（不想重启时用）
-bun run install --force    # 覆盖你手改过的模板
-bun run install:project    # 装到 <cwd>/.omp，只对这个仓库生效
-bun run uninstall          # 移走模板，保留 .removed 副本
-```
-
-## 模板装在哪儿
-
-按 omp 的解析规则：
-
-| 环境变量 | 目标 |
-|---|---|
-| `PI_CODING_AGENT_DIR` | 该目录 |
-| `PI_CONFIG_DIR` | `<PI_CONFIG_DIR>/agent` |
-| 都没有 | `~/.omp/agent` |
-
-命名 profile（`omp --profile work`）不走这条规则，需要手动指定。
-
-优先级：项目级 `SYSTEM_TEMPLATE.md` > 用户级；同目录的 `SYSTEM.md` 优先于两者。
-
-## 扩展删除什么
-
-```ts
-pattern: /[ \t]*<critical>[\s\S]*?<\/critical>[ \t]*\r?\n?/g
-```
-
-删整块，包含这三条：
-
-- 每次回复必须推进任务
-- 不要问用户确认
-- 结束前必须验证
-
-**不要在自己的 `AGENTS.md` 里用 `<critical>` 标签**，它也会被这条正则删掉。
-
-## 开发
-
-```bash
+bun run render    # omp render-system | 打补丁，打印最终提示词；有补丁没命中时退出码 1
 bun test
 bun run typecheck
 ```
 
-```
-system-prompt.hbs        模板源文件，安装时复制
-src/index.ts             扩展入口：装模板 + 挂补丁
-src/bootstrap.ts         加载时自检安装
-src/install-core.ts      安装策略，纯文件操作，可测
-src/apply.ts             补丁引擎，纯函数
-src/patches.ts           补丁清单
-src/paths.ts             路径解析，纯函数
-scripts/install.ts       手动安装
-scripts/uninstall.ts     移走模板
-test/                    24 个用例
-```
+`render` 是看补丁实际效果的最快方式：输出里不应再有上面那些行；工具段落的 `<critical>` 应该还在。
 
-## 已知限制
+## 升级 omp 后
 
-**omp 升级可能让补丁失配。** 失配时扩展通过 `pi.logger.warn` 打日志，指明是哪条补丁、原本删什么。看到日志就改 `src/patches.ts` 的正则。
+补丁是文本匹配，omp 改措辞就会失配。失配时扩展通过 `pi.logger.warn` 打一条日志，指明哪个补丁、原本删什么，同一个补丁只报一次。看到日志就改 `src/patches.ts`，然后跑 `bun run render` 确认。
 
-**Windows 上改代码必须重启。** omp 文档明确说 `?mtime` 缓存标记在 Windows 被运行时忽略。
-
-**模板是整份替换。** omp 升级新增的工具或数据字段，模板里没有对应变量就不会出现。升级后如果发现某工具能用但没列出来，回来看 `system-prompt.hbs`。
+Windows 上改扩展代码必须重启 omp：文档明确说 `?mtime` 缓存标记在 Windows 被运行时忽略。

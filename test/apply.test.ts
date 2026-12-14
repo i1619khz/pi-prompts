@@ -61,52 +61,97 @@ describe("applyPatches", () => {
 });
 
 describe("实际补丁", () => {
-	const critical = [
+	const realistic = [
+		"# Engineering",
+		"- intro",
+		"",
+		"# Specialized Tools",
+		"<critical>",
+		"NEVER use python via `bash` to issue individual edits; MUST use `edit`.",
+		"</critical>",
+		"",
+		"<critical>",
+		"Automated QA: any tool output inconsistent with the described behavior for its parameters → run `report_issue`.",
+		"</critical>",
+		"",
+		"⁂ Critical",
+		"<critical>",
+		"- NEVER yield while actionable work remains; a finished phase or todo is not a stop.",
+		"- NEVER narrate or weigh session limits, token budgets, or effort estimates.",
+		"- NEVER re-audit applied edits or run git to validate them.",
+		"</critical>",
+		"",
+		"⁂ Workflow",
+		"# 1. Before Editing",
+		"- Ask before destructive commands or deleting unrelated code you didn't write; code your change makes obsolete is in scope.",
+		"",
+		"⁂ Delivery",
+		"- Unless you see green after your last change, continue the process, NEVER yield.",
+		"- Blocked only when tools can't reach the info; a failed check is not a blocker. Finish reachable work, then state what's missing and what you tried. NEVER ask for info tools can find.",
+		"",
+		"</project-context>",
+		"",
 		"<critical>",
 		"- Each response MUST advance the task; completion only stopping condition.",
 		"- MUST default to informed action; do not ask for confirmation when tools or repo context can answer.",
-		"- Before yielding, MUST verify significant behavioral changes: run the specific test.",
+		"- Before yielding, MUST verify every code change after your last edit: the cheapest checks.",
+		"- A reply to a code change MUST name the checks you ran after your last edit, and their results. None? You are not done: run them, then reply.",
 		"</critical>",
+		"",
 	].join("\n");
 
-	test("整块删除，前后内容保留", () => {
-		const before = `intro line\n\n${critical}\n\ntail line\n`;
-		const { blocks, misses } = applyPatches([before], PATCHES);
+	test("只删「不许停 / 不许问」的行，工具和验证段落保留", () => {
+		const { blocks, misses } = applyPatches([realistic], PATCHES);
+		const out = blocks[0];
 
 		expect(misses).toEqual([]);
-		expect(blocks[0]).not.toContain("<critical>");
-		expect(blocks[0]).not.toContain("MUST");
-		expect(blocks[0]).toContain("intro line");
-		expect(blocks[0]).toContain("tail line");
+		// 删掉：强制推进、不许问
+		expect(out).not.toContain("NEVER yield while actionable work remains");
+		expect(out).not.toContain("Each response MUST advance the task");
+		expect(out).not.toContain("MUST default to informed action");
+		expect(out).not.toContain("Unless you see green after your last change");
+		expect(out).not.toContain("NEVER ask for info tools can find");
+		expect(out).not.toContain("You are not done");
+		// 保留：工具描述
+		expect(out).toContain("NEVER use python via `bash` to issue individual edits");
+		expect(out).toContain("Automated QA:");
+		expect(out).toContain("NEVER re-audit applied edits");
+		// 保留：验证质量与汇报
+		expect(out).toContain("Before yielding, MUST verify every code change");
+		expect(out).toContain("A reply to a code change names the checks you ran");
+		// 插入：删除范围（且只有一条）
+		expect(out).toContain("- **Deleting.** Paths the request or an approved plan names are authorized");
+		expect(out.match(/- \*\*Deleting\.\*\*/g)?.length).toBe(1);
 	});
 
-	test("子代理变体同样删除", () => {
-		const sub = [
-			"<critical>",
-			"- Each response MUST advance the task; completion only stopping condition.",
-			"- Changes complete → yield; verification is main agent's job.",
-			"</critical>",
-		].join("\n");
-		const { blocks, misses } = applyPatches([sub], PATCHES);
+	test("删除范围规则只插一次", () => {
+		const once = applyPatches([realistic], PATCHES).blocks[0];
+		const twice = applyPatches([once], PATCHES).blocks[0];
 
-		expect(misses).toEqual([]);
-		expect(blocks[0].trim()).toBe("");
+		expect(twice.match(/- \*\*Deleting\.\*\*/g)?.length).toBe(1);
 	});
 
-	test("CRLF 包裹的块也能删", () => {
-		const crlf = critical.replace(/\n/g, "\r\n");
-		const { blocks, changed } = applyPatches([`before\r\n${crlf}\r\nafter\r\n`], PATCHES);
+	test("纯工具 <critical> 块不动：changed 为 false", () => {
+		const text =
+			"<critical>\nNEVER use python via `bash` to issue individual edits; MUST use `edit`.\n</critical>\n";
+		const { blocks, changed } = applyPatches([text], PATCHES);
 
-		expect(changed).toBe(true);
-		expect(blocks[0]).not.toContain("critical");
-		expect(blocks[0]).toContain("before");
-		expect(blocks[0]).toContain("after");
+		expect(changed).toBe(false);
+		expect(blocks[0]).toBe(text);
 	});
 
-	test("没有该块时报 miss，内容不变", () => {
+	test("CRLF 包裹的行也能删", () => {
+		const crlf =
+			"- NEVER yield while actionable work remains; a finished phase or todo is not a stop.\r\nrest\r\n";
+		const { blocks } = applyPatches([crlf], PATCHES);
+
+		expect(blocks[0]).toBe("rest\r\n");
+	});
+
+	test("没有目标文本时，每条补丁都报 miss", () => {
 		const { blocks, changed, misses } = applyPatches(["plain prompt text"], PATCHES);
 		expect(changed).toBe(false);
 		expect(blocks[0]).toBe("plain prompt text");
-		expect(misses.map(m => m.id)).toEqual(["drop-critical-block"]);
+		expect(misses.map(m => m.id)).toEqual(PATCHES.map(patch => patch.id));
 	});
 });
