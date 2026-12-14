@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { applyPatches } from "./apply";
-import { bashCommandOf, inspectDeleteCommand } from "./guard";
+import { inspectToolCall } from "./guard";
 import { PATCHES } from "./patches";
 
 const LABEL = "pi-prompts";
@@ -49,12 +49,10 @@ export default function piPrompts(pi: ExtensionAPI): void {
 		return { systemPrompt: result.blocks };
 	});
 
-	// 提示词管语义，这里拦可机械判定的删除：rm 必须写出具体文件
+	// 提示词管语义，这里拦可机械判定的删除：rm 必须写出具体文件。
+	// 覆盖 bash 与 eval 的明显递归删除；MCP 的 shell 工具不在扩展层拦截。
 	pi.on("tool_call", event => {
-		if (event.toolName !== "bash") return;
-		const command = bashCommandOf(event.input);
-		if (command === undefined) return;
-		const reason = inspectDeleteCommand(command);
+		const reason = inspectToolCall(event.toolName, event.input);
 		if (reason) return { block: true, reason };
 	});
 }

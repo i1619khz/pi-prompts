@@ -54,6 +54,11 @@ extensions:
 | `rm -rf` / `rm -r` / `rm -R` / `rm --recursive`（含 `-rf`、`-fR` 组合） | `rm -f 'literal*'`、`rm -f a\*`（引号/转义后是字面文件名） |
 | `find … -delete`、`find … -exec rm …`、`… \| xargs rm …` | `rmdir empty-dir`（只删空目录，且要显式路径） |
 | `bash -c 'rm -f *'`（递归检查一层） | |
+| `$(rm -rf …)`、反引号里的删除、`( rm -rf … )` | |
+| `git clean -f`/`-fdx`、`git rm -r`、`git reset --hard`、`git checkout -- .`/`git restore .` | `git clean -n`、`git rm a.ts`、`git reset --soft` |
+| `eval` 里的 `shutil.rmtree`、`rimraf`、`fs.rmSync(..., {recursive:true})`、`rm -rf` 文本 | `eval` 里的单文件 `fs.rmSync('a.ts')` |
+
+守卫挂在 `bash` 与 `eval` 上；MCP 提供的 shell 工具（fastsh、TJJ 等）不在扩展层拦截，需要在各自的 MCP 层或 `tools.approval` 上管。`eval` 只做启发式匹配，不是沙箱。
 
 拦截原因会作为工具错误返回给模型，提示它列出具体路径或先问用户。
 
