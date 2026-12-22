@@ -38,7 +38,8 @@ extensions:
 | `stop-continue-process` | 「Unless you see green after your last change, continue the process, NEVER yield.」 |
 | `stop-never-ask` | 「Blocked only when tools can't reach the info… NEVER ask for info tools can find.」 |
 | `soften-checks-report` | 保留「回复里写明跑过哪些检查」，去掉「None? You are not done: run them, then reply.」 |
-| `add-delete-scope` | 在「破坏性命令先问」后插入删除范围：请求/已批准计划点名的路径直接删；目录、通配符、递归、未点名路径先列清单等批准；`rm -f` 只许具体文件 |
+| `add-delete-scope` | 在「破坏性命令」那行后插入删除范围（锚点容忍 19.6 的「Ask before destructive commands」与 19.8.9 的「NEVER run destructive git commands」两种措辞）：请求/已批准计划点名的路径直接删；目录、通配符、递归、未点名路径先列清单等批准；`rm -f` 只许具体文件 |
+| `add-feedback-first` | 在 `Workflow › Before Editing` 开头插入反馈优先：改动前报理解、假设、step→verify 计划和文件清单，等明确 go-ahead（认同不等于授权）；只在批准范围内一步一停，步后报告改动与验证再停下等审；附最简代码、外科改动、可验证目标，以及 trivial 与 waive 两种豁免 |
 
 工具描述（`<critical>` 里的 edit/python、Automated QA，以及 Tool Policy、Tool Inventory、Specialized Tools 等段落）一行不动；验证质量和汇报要求（结束前验证、跑哪些测试、列出结果）也保留。
 

@@ -122,6 +122,17 @@ describe("实际补丁", () => {
 		// 插入：删除范围（且只有一条）
 		expect(out).toContain("- **Deleting.** Paths the request or an approved plan names are authorized");
 		expect(out.match(/- \*\*Deleting\.\*\*/g)?.length).toBe(1);
+		// 插入：反馈优先（紧跟 Before Editing 标题，在破坏性命令那行之前）
+		expect(out).toContain("- **Feedback first.** Before changing anything");
+		expect(out).toContain("- **Simplicity and scope.** Minimum code that solves the problem");
+		expect(out.match(/- \*\*Feedback first\.\*\*/g)?.length).toBe(1);
+		expect(out.match(/- \*\*Simplicity and scope\.\*\*/g)?.length).toBe(1);
+		const heading = out.indexOf("# 1. Before Editing");
+		const feedback = out.indexOf("- **Feedback first.**");
+		const destructive = out.indexOf("- Ask before destructive commands");
+		expect(heading).toBeGreaterThanOrEqual(0);
+		expect(feedback).toBeGreaterThan(heading);
+		expect(destructive).toBeGreaterThan(feedback);
 	});
 
 	test("删除范围规则只插一次", () => {
@@ -129,6 +140,22 @@ describe("实际补丁", () => {
 		const twice = applyPatches([once], PATCHES).blocks[0];
 
 		expect(twice.match(/- \*\*Deleting\.\*\*/g)?.length).toBe(1);
+		expect(twice.match(/- \*\*Feedback first\.\*\*/g)?.length).toBe(1);
+		expect(twice.match(/- \*\*Simplicity and scope\.\*\*/g)?.length).toBe(1);
+		expect(twice).toBe(once);
+	});
+
+	test("19.8.9 措辞下删除范围规则照样插入", () => {
+		const newer = realistic.replace(
+			"- Ask before destructive commands or deleting unrelated code you didn't write; code your change makes obsolete is in scope.",
+			"- NEVER run destructive git commands or delete unrelated code you didn't write; code your change makes obsolete is in scope.",
+		);
+		const { blocks, misses } = applyPatches([newer], PATCHES);
+		const out = blocks[0];
+
+		expect(misses).toEqual([]);
+		expect(out).toContain("- NEVER run destructive git commands");
+		expect(out.match(/- \*\*Deleting\.\*\*/g)?.length).toBe(1);
 	});
 
 	test("纯工具 <critical> 块不动：changed 为 false", () => {
